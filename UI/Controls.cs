@@ -108,6 +108,7 @@ public class ChipGroup : ContentView
                 Margin = new Thickness(0, 0, 8, 8),
                 Content = new Label { Text = item, FontSize = 14, TextColor = on ? Colors.White : Ds.Text, VerticalOptions = LayoutOptions.Center }
             };
+            FlexLayout.SetShrink(chip, 0f);
             chip.OnTap(() =>
             {
                 if (_multi) { if (!Selection.Remove(item)) Selection.Add(item); }

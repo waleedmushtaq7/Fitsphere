@@ -25,6 +25,20 @@ public class AppDatabase
                 typeof(BodyRecord), typeof(RestDay));
             if (await _db.Table<Exercise>().CountAsync() == 0)
                 await _db.InsertAllAsync(SeedData.Exercises());
+
+            // Earlier builds stored new rows with Id = 0 (each new row overwrote the previous one).
+            // If any such rows exist, reset the user data once so everything starts clean.
+            // The exercise library is kept.
+            var userTables = new[] { "User", "WorkoutPlan", "PlanExercise", "WorkoutSession", "SetLog", "FoodEntry", "WaterLog", "BodyRecord", "RestDay" };
+            int broken = 0;
+            foreach (var t in userTables)
+                broken += await _db.ExecuteScalarAsync<int>($"SELECT COUNT(*) FROM {t} WHERE Id = 0");
+            if (broken > 0)
+            {
+                foreach (var t in userTables) await _db.ExecuteAsync($"DELETE FROM {t}");
+                Preferences.Default.Remove("uid");
+            }
+
             _ready = true;
         }
         finally { _gate.Release(); }
@@ -45,11 +59,25 @@ public class AppDatabase
         return rows.FirstOrDefault();
     }
 
-    /// <summary>Insert when Id == 0, otherwise replace.</summary>
+    /// <summary>
+    /// Insert when Id == 0 (the database assigns a new Id), otherwise update the existing row.
+    /// NOTE: InsertOrReplace must not be used for new rows: sqlite-net would store the Id as 0 and
+    /// every new row would overwrite the previous one.
+    /// </summary>
     public async Task Save<T>(T item)
     {
         await EnsureAsync();
-        await _db.InsertOrReplaceAsync(item);
+        var idProp = item.GetType().GetProperty("Id");
+        int id = idProp?.GetValue(item) is int v ? v : 0;
+        if (id == 0)
+        {
+            await _db.InsertAsync(item);
+        }
+        else
+        {
+            int rows = await _db.UpdateAsync(item);
+            if (rows == 0) await _db.InsertOrReplaceAsync(item);   // a row with that Id did not exist yet
+        }
     }
 
     public async Task Delete<T>(T item)
